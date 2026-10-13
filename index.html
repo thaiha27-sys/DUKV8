@@ -205,6 +205,8 @@ const GAS_URL_CHUAN = 'https://script.google.com/macros/s/AKfycbxyv0wzAzVsF6o2v7
 })();
 let GAS_URL = localStorage.getItem('dukv8-gas-url') || GAS_URL_CHUAN;
 /* ===DANGNHAP-BEGIN=== */
+/* Bản 13/10/2026: không đăng nhập = XEM CÔNG KHAI (máy chủ tự lọc bảng/cột/nội dung nhạy cảm);
+   chỉ quản trị đăng nhập (nút "Đăng nhập quản trị" ở đầu trang). */
 /* Đăng nhập bằng tài khoản (07/10/2026). Khối này do 12-AN NINH AN TOAN/web/dangnhap_snippet.js sinh ra,
    chèn bằng va_web_dangnhap.py — sửa ở đó rồi chèn lại, đừng sửa tay trong HTML.
    - Phiên (tk) giữ trong sessionStorage: đóng tab là phải đăng nhập lại; hết hạn sau 6 giờ.
@@ -240,7 +242,11 @@ window.fetch = function (url, opt) {
   } catch (e) {}
   return _fetchGoc(url, opt);
 };
-function hetPhien() { _datPhien(null); location.reload(); }
+/* Khách (chưa đăng nhập) chạm vào thao tác ghi thì mời đăng nhập quản trị; quản trị hết phiên thì về chế độ khách. */
+function hetPhien() {
+  if (!PHIEN) { hienDangNhap().then(ok => { if (ok !== false) location.reload(); }); return; }
+  _datPhien(null); location.reload();
+}
 
 function _escDN(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function _lopDN() {
@@ -279,12 +285,13 @@ async function _guiDN(than) {
 function hienDangNhap(thongBao) {
   return new Promise(resolve => {
     const o = _lopDN();
-    o.innerHTML = _hopDN('Hệ thống quản lý công tác Đảng — Đảng ủy KV8',
-      '<div style="font-size:13px;color:#5b6475">Trang nội bộ. Đăng nhập bằng tài khoản Đảng ủy cấp.</div>'
+    o.innerHTML = _hopDN('Đăng nhập quản trị',
+      '<div style="font-size:13px;color:#5b6475">Chỉ dành cho người quản trị hệ thống. Người xem không cần đăng nhập — bấm "Quay lại".</div>'
       + (thongBao ? '<div style="margin-top:8px;font-size:13px;color:#8a5a00">' + _escDN(thongBao) + '</div>' : '')
       + _oNhap('dnTen', 'Tên đăng nhập', 'text', 'username') + _oNhap('dnMk', 'Mật khẩu', 'password', 'current-password')
-      + _nutDN('Đăng nhập'));
+      + _nutDN('Đăng nhập') + _nutDN('Quay lại', true));
     const f = document.getElementById('dnForm'), loi = document.getElementById('dnLoi');
+    document.getElementById('dnPhu').onclick = () => { o.remove(); resolve(false); };
     setTimeout(() => document.getElementById('dnTen').focus(), 50);
     f.onsubmit = async ev => {
       ev.preventDefault();
@@ -324,17 +331,16 @@ function hienDoiMK(batBuoc) {
   });
 }
 
-/* Đầu trang: có phiên thì hỏi máy chủ xem còn hiệu lực không; không có thì hiện màn hình đăng nhập. */
+/* Đầu trang (bản 13/10): không có phiên = xem công khai (máy chủ tự lọc), không chặn màn hình.
+   Có phiên thì hỏi máy chủ còn hiệu lực không; hết thì về chế độ công khai và báo một dòng. */
 async function damBaoPhien() {
-  if (PHIEN) {
-    try {
-      const r = await jsonp(GAS_URL + '?action=phien', 30000);
-      if (r && r.ok) { PHIEN.vaitro = r.vaitro; PHIEN.hoten = r.hoten; _datPhien(PHIEN); return; }
-    } catch (e) { return; }                  // mạng chập chờn: cứ tải, máy chủ sẽ báo nếu phiên hỏng
-    _datPhien(null);
-    return hienDangNhap('Phiên làm việc đã hết hạn, đề nghị đăng nhập lại.');
-  }
-  return hienDangNhap();
+  if (!PHIEN) return;
+  try {
+    const r = await jsonp(GAS_URL + '?action=phien', 30000);
+    if (r && r.ok) { PHIEN.vaitro = r.vaitro; PHIEN.hoten = r.hoten; _datPhien(PHIEN); return; }
+  } catch (e) { return; }                    // mạng chập chờn: cứ tải, máy chủ sẽ báo nếu phiên hỏng
+  _datPhien(null);
+  setTimeout(() => { try { toast('Phiên quản trị đã hết — đang ở chế độ xem công khai'); } catch (e) {} }, 1500);
 }
 
 async function dangXuat() {
@@ -342,7 +348,7 @@ async function dangXuat() {
   _datPhien(null); location.reload();
 }
 function tkMenu() {
-  if (!PHIEN) return hetPhien();
+  if (!PHIEN) return hetPhien();               // khách: mở màn hình đăng nhập quản trị
   const o = _lopDN();
   o.innerHTML = _hopDN('Tài khoản',
     '<div>' + _escDN(PHIEN.hoten || PHIEN.tendn) + '</div>'
@@ -356,7 +362,10 @@ function tkMenu() {
 }
 function hienTenTK() {
   const e = document.getElementById('tkBadge');
+  const nut = document.querySelector('button[onclick="tkMenu()"]');
   if (e && PHIEN) e.innerHTML = '<span class="badge b-navy">' + _escDN(PHIEN.hoten || PHIEN.tendn) + ' · ' + _escDN(TEN_VAI_TRO[PHIEN.vaitro] || '') + '</span>';
+  if (e && !PHIEN) e.innerHTML = '<span class="badge b-gray" title="Một số nội dung liên quan cá nhân, kiểm tra giám sát không hiển thị">Xem công khai</span>';
+  if (nut) nut.textContent = PHIEN ? 'Tài khoản' : 'Đăng nhập quản trị';
 }
 /* ===DANGNHAP-END=== */
 
@@ -870,7 +879,7 @@ document.getElementById('modalBg').addEventListener('click', e=>{ if(e.target.id
 
 /* ================= VIEWS ================= */
 const VIEWS = {};
-function getProposer(){ return PHIEN ? (PHIEN.hoten || PHIEN.tendn) : null; }
+function getProposer(){ if(!PHIEN){ hetPhien(); return null; } return PHIEN.hoten || PHIEN.tendn; }
 function adminLogin(){ tkMenu(); }
 VIEWS.m8=function(){
   const el=document.getElementById('content');
