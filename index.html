@@ -592,6 +592,7 @@ const MODULES = [
   {id:'m6', num:'6', label:'Kiểm tra, giám sát, kỷ luật Đảng'},
   {id:'m7', num:'7', label:'Họp BCH & sinh hoạt 13 chi bộ (QĐ 97)'},
   {id:'m8', num:'8', label:'Tra cứu & Trợ lý'},
+  {id:'bc', num:'9', label:'Báo cáo định kỳ của Đảng ủy'},
   {id:'duyet', num:'✔', label:'Duyệt đề xuất (quản trị)'}
 ];
 let CUR='dash';
@@ -942,6 +943,70 @@ async function duyetDeXuat(id,op){
   if(op==='approve'){ try{ await loadState(); }catch(e){} }
   VIEWS.duyet();
 }
+
+/* ===BCDK-BEGIN=== Phân hệ 9 · Danh mục, theo dõi báo cáo định kỳ của Đảng ủy (thêm 19/12/2026).
+   Dữ liệu: bảng M8_BaoCaoDinhKy trên Google Sheet, đẩy bằng 5-TUDONG\day_bc_dinh_ky.py (khóa = mã báo cáo).
+   Tải riêng khi mở trang (không nằm trong SHEET_MAP) để bảng chưa có không làm cả trang báo lỗi. */
+let BCDK=null;
+function bcdkNgay(s){ const m=String(s||'').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m? new Date(+m[3],+m[2]-1,+m[1]) : null; }
+function bcdkConNgay(s){ const d=bcdkNgay(s); if(!d) return null; const h=new Date(); h.setHours(0,0,0,0); return Math.round((d-h)/864e5); }
+VIEWS.bc=async function(){
+  const el=document.getElementById('content');
+  el.innerHTML=`<div class="page-title">Phân hệ 9 · Báo cáo định kỳ Đảng ủy phải thực hiện</div>
+    <div class="page-sub">Văn bản căn cứ · yêu cầu · hạn báo cáo · đơn vị chủ trì tham mưu (CV 437-CV/ĐU) · Ủy viên BCH phụ trách (QĐ 90-QĐ/ĐU) · tình hình thực hiện</div>
+    <div id="bcdkBody" style="margin-top:12px;color:#888">Đang tải danh mục…</div>`;
+  if(!BCDK){
+    try{ const r=await jsonp(GAS_URL+'?action=table&name=M8_BaoCaoDinhKy', HAN_CHO_BANG); BCDK=(r&&r.ok&&Array.isArray(r.data))? r.data.filter(x=>x.ma) : []; }
+    catch(e){ BCDK=[]; }
+  }
+  const body=document.getElementById('bcdkBody'); if(!body) return;
+  if(!BCDK.length){ body.innerHTML='<div style="color:#B26B00;font-weight:600">Chưa có dữ liệu danh mục trên máy chủ (bảng M8_BaoCaoDinhKy). Quản trị chạy 5-TUDONG\\day_bc_dinh_ky.py --day để nạp.</div>'; BCDK=null; return; }
+  BCDK.sort((a,b)=>(+a.stt||0)-(+b.stt||0));
+  const nhoms=[...new Set(BCDK.map(r=>r.nhom))], dvs=[...new Set(BCDK.map(r=>String(r.chutri||'').split(/[(—;]/)[0].trim()).filter(Boolean))].sort();
+  const sat=BCDK.filter(r=>{ const n=bcdkConNgay(r.hangan); return n!==null && n>=0 && n<=14; });
+  const capnhat=BCDK[0].capnhat||'';
+  body.style.color='';
+  body.innerHTML=`<div class="kpis">
+      <div class="kpi"><div class="v">${BCDK.filter(r=>!/^N/.test(r.ma)).length}</div><div class="l">Báo cáo gửi cấp trên</div></div>
+      <div class="kpi gold"><div class="v">${BCDK.filter(r=>/^N/.test(r.ma)).length}</div><div class="l">Báo cáo nội bộ gửi Đảng ủy</div></div>
+      <div class="kpi" style="border-left-color:#ED1C24"><div class="v">${sat.length}</div><div class="l">Hạn trong 14 ngày tới</div></div>
+      <div class="kpi green"><div class="v" style="font-size:20px">${esc(capnhat)}</div><div class="l">Ngày cập nhật danh mục</div></div></div>
+    ${sat.length?`<div class="note-banner">⏰ <b>Sắp đến hạn:</b> ${sat.map(r=>`<b>${esc(r.ma)}</b> ${esc(String(r.ten).slice(0,70))} — <span style="color:#ED1C24">${esc(r.hangan)}</span>`).join(' · ')}</div>`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+      <input id="bcQ" placeholder="Tìm: tên báo cáo, căn cứ, đơn vị…" style="flex:1;min-width:220px;padding:8px 10px;border:1px solid #c7cdd4;border-radius:7px">
+      <select id="bcN" style="padding:8px;border:1px solid #c7cdd4;border-radius:7px"><option value="">— Tất cả nhóm —</option>${nhoms.map(n=>`<option>${esc(n)}</option>`).join('')}</select>
+      <select id="bcD" style="padding:8px;border:1px solid #c7cdd4;border-radius:7px"><option value="">— Mọi đơn vị chủ trì —</option>${dvs.map(n=>`<option>${esc(n)}</option>`).join('')}</select>
+      <button onclick="bcdkXuat()" style="padding:8px 14px;border:0;border-radius:7px;background:#21409A;color:#fff;font-weight:600;cursor:pointer">Xuất Excel</button></div>
+    <div id="bcT" style="overflow-x:auto"></div>`;
+  const ve=()=>{
+    const q=(document.getElementById('bcQ').value||'').toLowerCase(), n=document.getElementById('bcN').value, d=document.getElementById('bcD').value;
+    const rs=BCDK.filter(r=>(!n||r.nhom===n)&&(!d||String(r.chutri||'').startsWith(d))&&(!q||['ma','ten','cancu','chutri','noinhan','yeucau','tinhhinh','uv'].some(k=>String(r[k]||'').toLowerCase().includes(q))));
+    let cu=null, h='<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:#21409A;color:#fff">'
+      +['Mã','Tên báo cáo','Kỳ','Hạn báo cáo','Hạn gần nhất','Nơi nhận','Văn bản căn cứ','Chủ trì tham mưu','Phối hợp','UV BCH phụ trách','Tình hình thực hiện']
+        .map(t=>`<th style="padding:7px;text-align:left;vertical-align:bottom">${t}</th>`).join('')+'</tr>';
+    rs.forEach(r=>{
+      if(r.nhom!==cu){ cu=r.nhom; h+=`<tr><td colspan="11" style="background:#DDEBF7;font-weight:700;padding:6px 8px;color:#21409A">${esc(cu)}</td></tr>`; }
+      const c=bcdkConNgay(r.hangan), mau=(c!==null&&c>=0&&c<=14)?'color:#ED1C24;font-weight:700':'';
+      h+=`<tr style="border-bottom:1px solid #e3e6ea;vertical-align:top"><td style="padding:6px;font-weight:700;color:#21409A">${esc(r.ma)}</td>`
+        +`<td style="padding:6px;min-width:220px"><b>${esc(r.ten)}</b>${r.yeucau?`<div style="color:#555;margin-top:3px;font-size:12px">${esc(r.yeucau)}</div>`:''}</td>`
+        +`<td style="padding:6px">${esc(r.ky)}</td><td style="padding:6px;min-width:120px">${esc(r.han)}${r.moc?`<div style="color:#777;font-size:12px">Kỳ số liệu: ${esc(r.moc)}</div>`:''}</td>`
+        +`<td style="padding:6px;${mau}">${esc(r.hangan)}</td><td style="padding:6px;min-width:130px">${esc(r.noinhan)}</td>`
+        +`<td style="padding:6px;min-width:150px">${esc(r.cancu)}</td><td style="padding:6px">${esc(r.chutri)}</td><td style="padding:6px">${esc(r.phoihop)}</td>`
+        +`<td style="padding:6px">${esc(r.uv||'')}</td><td style="padding:6px;min-width:180px;font-size:12px">${esc(r.tinhhinh)}</td></tr>`;
+    });
+    document.getElementById('bcT').innerHTML=h+'</table>'+(rs.length?'':'<div style="color:#888;padding:10px">Không có báo cáo phù hợp.</div>');
+  };
+  ['bcQ','bcN','bcD'].forEach(id=>document.getElementById(id).addEventListener('input',ve)); ve();
+};
+function bcdkXuat(){
+  if(!BCDK||typeof XLSX==='undefined') return;
+  const rows=BCDK.map(r=>({'Mã':r.ma,'Nhóm':r.nhom,'Tên báo cáo':r.ten,'Kỳ':r.ky,'Hạn báo cáo':r.han,'Hạn gần nhất':r.hangan,'Kỳ số liệu':r.moc,
+    'Nơi nhận':r.noinhan,'Văn bản căn cứ':r.cancu,'Yêu cầu, lưu ý':r.yeucau,'Đơn vị chủ trì':r.chutri,'Phối hợp':r.phoihop,'UV BCH phụ trách':r.uv||'',
+    'Người ký':r.nguoiky,'Tình hình thực hiện':r.tinhhinh}));
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'BaoCaoDinhKy');
+  XLSX.writeFile(wb,'BaoCaoDinhKy_DangUy_KV8.xlsx');
+}
+/* ===BCDK-END=== */
 
 /* ---- DASHBOARD ---- */
 VIEWS.dash = function(){
