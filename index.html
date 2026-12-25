@@ -164,7 +164,7 @@ a.vlink{color:var(--navy);font-weight:600;text-decoration:none;border-bottom:1px
       <p>Quảng Ninh · Hệ thống điều hành</p>
     </div>
     <nav class="nav" id="nav"></nav>
-    <div class="side-foot"><div style="margin-bottom:9px;display:flex;flex-direction:column;gap:6px"><a href="https://dcs.vn/" target="_blank" rel="noopener" style="color:#FFE000;text-decoration:none;font-size:11px">› Cổng Đảng Cộng sản Việt Nam (dcs.vn)</a><a href="https://play.google.com/store/apps/details?id=com.viettel.citizens.tgdv" target="_blank" rel="noopener" style="color:#FFE000;text-decoration:none;font-size:11px">› Cài app “Tuyên giáo Dân vận”</a></div>Văn phòng Đảng ủy HQKV8<br>Dữ liệu cập nhật đến tháng 7/2026<br><span style="opacity:.85">Thực hiện: Tống Thị Thái Hà · Văn phòng Chi cục Hải quan khu vực VIII</span></div>
+    <div class="side-foot"><div style="margin-bottom:9px;display:flex;flex-direction:column;gap:6px"><a href="https://dcs.vn/" target="_blank" rel="noopener" style="color:#FFE000;text-decoration:none;font-size:11px">› Cổng Đảng Cộng sản Việt Nam (dcs.vn)</a><a href="https://play.google.com/store/apps/details?id=com.viettel.citizens.tgdv" target="_blank" rel="noopener" style="color:#FFE000;text-decoration:none;font-size:11px">› Cài app “Tuyên giáo Dân vận”</a></div>Văn phòng Đảng ủy HQKV8<br><span id="mocDuLieu"></span><br><span style="opacity:.85">Thực hiện: Tống Thị Thái Hà · Văn phòng Chi cục Hải quan khu vực VIII</span></div>
   </aside>
   <div class="main">
     <div class="letterhead">
@@ -549,8 +549,14 @@ function fmtDate(s){
   if(s===null||s===undefined||s==='') return '';
   const str=String(s).trim();
   // ISO datetime (từ Google Sheet): 2026-07-31T17:00:00.000Z -> dd/mm/yyyy
+  // Sheets trả giờ UTC: phải cộng bù 7 giờ, nếu không mọi ngày hiển thị LÙI MỘT NGÀY (sửa 25/12/2026)
   let m=str.match(/^(\d{4})-(\d{2})-(\d{2})T/);
-  if(m) return `${m[3]}/${m[2]}/${m[1]}`;
+  if(m){
+    const d=new Date(str);
+    if(isNaN(d)) return `${m[3]}/${m[2]}/${m[1]}`;
+    const vn=new Date(d.getTime()+7*3600*1000);
+    return `${String(vn.getUTCDate()).padStart(2,'0')}/${String(vn.getUTCMonth()+1).padStart(2,'0')}/${vn.getUTCFullYear()}`;
+  }
   // ISO date thuần: 2026-07-31
   m=str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if(m) return `${String(m[3]).padStart(2,'0')}/${String(m[2]).padStart(2,'0')}/${m[1]}`;
@@ -604,7 +610,9 @@ function go(id){ if((id==='m6'&&!DUOC_XEM_M6())||(id==='duyet'&&!ADMIN_PIN)) id=
 
 /* ================= GENERIC TABLE ENGINE ================= */
 /* colDefs: [{k,label,type:'text'|'textarea'|'select'|'date',opts,w,render}] */
-function _parseDMY(v){ const m=String(v||'').match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/); return m?((+m[3])*10000+(+m[2])*100+(+m[1])):0; }
+/* Phải qua fmtDate trước: chuỗi ISO "2026-08-31T…" mà dò thẳng d/m/y thì ra "26-08-31",
+   tức xếp theo SỐ NGÀY — văn bản mới nhất bị chìm giữa bảng (sửa 25/12/2026). */
+function _parseDMY(v){ const m=String(fmtDate(v)||'').match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/); return m?((+m[3])*10000+(+m[2])*100+(+m[1])):0; }
 function _recMonth(v){
   // Đi qua fmtMonth trước để ô NGÀY của Sheets được cộng bù 7 giờ; nếu không thì
   // chuỗi "2026-08-31T17:00:00.000Z" không khớp mẫu nào, trả 0, và bảng mất thứ tự
@@ -616,7 +624,7 @@ function _recMonth(v){
 }
 function _recencyKey(r,key){
   if(key==='m1') return (parseInt(r.nam)||0)*10000+(parseInt(r.thang)||0)*100+(parseInt(r.ngay)||0);
-  if(key==='m2') return _parseDMY(r.ngay);
+  if(key==='m2'){ const k=_parseDMY(r.ngay); return k>_homNayKey()?0:k; }   // ngày ở tương lai = ghi nhầm, để cuối bảng
   if(key==='m4a') return _recMonth(r.thangQT)|| (parseInt(r.nam)||0)*100;
   if(key==='m4b') return _recMonth(r.thangBH)||_recMonth(r.thangQT)||(parseInt(r.nam)||0)*100;
   /* Phân hệ 5 lấy mốc (năm, tháng) của kỳ kết quả. Trước đây m5 không nằm trong
@@ -624,6 +632,13 @@ function _recencyKey(r,key){
      mới nhất tụt xuống tận cuối 674 dòng — nhìn vào tưởng chưa có số liệu tháng mới. */
   if(key==='m5') return (parseInt(m5Nam(r))||0)*100+(parseInt(r.thang)||0);
   return 0;
+}
+function _homNayKey(){ const d=new Date(); return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate(); }
+/* Ngày văn bản đi mới nhất đang có — hiện ở chân thanh bên, thay dòng chữ gõ cứng "tháng 7/2026" */
+function capNhatMocDuLieu(){
+  const el=document.getElementById('mocDuLieu'); if(!el) return;
+  let k=0; ((S&&S.m2)||[]).forEach(r=>{ const x=_recencyKey(r,'m2'); if(x>k) k=x; });
+  el.textContent = k ? `Văn bản đi mới nhất: ${String(k%100).padStart(2,'0')}/${String(Math.floor(k/100)%100).padStart(2,'0')}/${Math.floor(k/10000)}` : '';
 }
 const _SORTABLE={m1:1,m2:1,m4a:1,m4b:1,m5:1};
 function tableView(cfg){
@@ -636,13 +651,14 @@ function tableView(cfg){
     let rows = getData().map((r,i)=>({...r,__i:i}));
     if(state.q){
       const q = state.q.toLowerCase();
-      rows = rows.filter(r => (cfg.searchKeys||cfg.cols.map(c=>c.k)).some(k => String(r[k]||'').toLowerCase().includes(q)));
+      rows = rows.filter(r => (cfg.searchKeys||cfg.cols.map(c=>c.k)).some(k => String(r[k]||'').toLowerCase().includes(q) || (k==='ngay' && String(fmtDate(r[k])).includes(q))));
     }
     for(const fk in state.f){
       const v = state.f[fk];
       if(v) rows = rows.filter(r => cfg.filterMatch && cfg.filterMatch[fk] ? cfg.filterMatch[fk](r,v) : String(r[fk]||'')===v);
     }
-    if(_SORTABLE[cfg.dataKey]) rows.sort((a,b)=>_recencyKey(b,cfg.dataKey)-_recencyKey(a,cfg.dataKey));
+    if(_SORTABLE[cfg.dataKey]) rows=rows.map(r=>[_recencyKey(r,cfg.dataKey), cfg.dataKey==='m2'?(parseInt(r.so)||0):0, r])
+      .sort((a,b)=>b[0]-a[0]||b[1]-a[1]).map(x=>x[2]);
     return rows;
   }
   function draw(){
@@ -1119,7 +1135,7 @@ VIEWS.m2 = function(){
   });
 };
 /* Kết xuất Danh mục văn bản trọng tâm theo khoảng thời gian, nhóm theo thể loại (mẫu Phụ lục I) */
-function m2ParseNgay(s){ const m=String(s||'').match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/); if(!m) return 0; let y=+m[3]; if(y<100)y+=2000; return y*10000+(+m[2])*100+(+m[1]); }
+function m2ParseNgay(s){ const m=String(fmtDate(s)||'').match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/); if(!m) return 0; let y=+m[3]; if(y<100)y+=2000; return y*10000+(+m[2])*100+(+m[1]); }
 function m2ExportTrongTam(){
   const from=prompt('Kết xuất DANH MỤC VĂN BẢN TRỌNG TÂM.\nTừ ngày (dd/mm/yyyy) — để trống = từ đầu nhiệm kỳ:','01/01/2026');
   if(from===null) return;
@@ -1816,6 +1832,7 @@ window.m7ExportCheo=()=>{ const list=window.__m7cheo||[]; const months=[...Array
   hienTenTK();
   await loadState();
   normalizeData();
+  capNhatMocDuLieu();
   const mb=document.getElementById('modeBadge');
   mb.innerHTML = ONLINE()? '<span class="badge b-green">● Trực tuyến (dùng chung)</span>' : '<span class="badge b-gray">○ Ngoại tuyến (trên máy)</span>';
   renderNav();
